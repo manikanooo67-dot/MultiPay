@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -111,7 +112,7 @@ class MainActivity : Activity() {
         val run = Button(this).apply {
             text = "نفّذ"
             setOnClickListener {
-                val codes = codeBox.text.toString().split(Regex("[\\s,;]+")).filter { it.length >= 8 }
+                val codes = codeBox.text.toString().split(Regex("[\\s,;]+")).filter { it.length >= 6 }
                 if (codes.isNotEmpty()) {
                     received += codes.size
                     updateStatus()
@@ -200,7 +201,10 @@ class MainActivity : Activity() {
                 settings.setSupportZoom(true)
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                // أقصى سرعة: منع الصور والـ CSS والخطوط
+                settings.blockNetworkImage = true
+                settings.loadsImagesAutomatically = false
+                settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                 settings.userAgentString = settings.userAgentString.replace("; wv", "")
                 settings.mediaPlaybackRequiresUserGesture = false
                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -242,7 +246,7 @@ class MainActivity : Activity() {
     private fun handle(s: Socket) {
         try {
             s.tcpNoDelay = true
-            s.soTimeout = 2000
+            s.soTimeout = 500
             val buf = ByteArray(4096)
             val inp = s.getInputStream()
             val r = inp.read(buf)
@@ -256,7 +260,7 @@ class MainActivity : Activity() {
             }
             val codes = raw.split(',', ' ', ';', '\n')
                 .map { it.trim() }
-                .filter { it.length >= 8 && it.all(Char::isDigit) }
+                .filter { it.length >= 6 && it.all(Char::isDigit) }
             if (codes.isNotEmpty()) {
                 received += codes.size
                 updateStatus()
@@ -314,7 +318,7 @@ class MainActivity : Activity() {
             }) || inputs[0];
           }
           var tries = 0;
-          var maxTries = 3000;
+          var maxTries = 50; // 50 محاولة فقط (~200ms)
           (function go(){
             tries++;
             var docs = [document];
@@ -339,7 +343,7 @@ class MainActivity : Activity() {
                 }
               }
             }
-            if(!done && tries < maxTries) setTimeout(go, 1);
+            if(!done && tries < maxTries) setTimeout(go, 0); // 0ms بدون تأخير
           })();
         })(__CODE__);
         """
