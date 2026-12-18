@@ -203,7 +203,7 @@ class MainActivity : Activity() {
                 settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                 settings.userAgentString = settings.userAgentString.replace("; wv", "")
                 settings.mediaPlaybackRequiresUserGesture = false
-                setRendererPriorityPolicy(WebView.RENDER_PRIORITY_HIGH, true)
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                 webViewClient = WebViewClient()
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
