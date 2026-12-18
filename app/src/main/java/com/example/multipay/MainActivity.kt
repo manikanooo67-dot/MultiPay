@@ -2,8 +2,10 @@ package com.example.multipay
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.os.Bundle
 import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -29,8 +31,12 @@ class MainActivity : Activity() {
     private lateinit var pageUrl: EditText
     private lateinit var countBox: EditText
     private lateinit var codeBox: EditText
+    private lateinit var statusTxt: TextView
     private val prefs by lazy { getSharedPreferences("p", MODE_PRIVATE) }
     @Volatile private var server: ServerSocket? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastWindow = 0
+    private var received = 0
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,11 +50,18 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#111111"))
         }
         val gear = icon("⚙")
         val reload = icon("↻")
+        statusTxt = TextView(this).apply {
+            text = "جاهز"
+            setTextColor(Color.parseColor("#4CAF50"))
+            textSize = 12f
+            setPadding(10, 0, 10, 0)
+        }
         bar.addView(gear); bar.addView(reload)
+        bar.addView(statusTxt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(bar)
 
         grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -62,7 +75,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
         }
         countBox = EditText(this).apply {
-            hint = "عدد النوافذ"
+            hint = "عدد النوافذ (1-8)"
             setSingleLine()
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(prefs.getInt("n", 4).toString())
@@ -72,28 +85,38 @@ class MainActivity : Activity() {
             text = "تطبيق وتحميل"
             setOnClickListener { applySettings() }
         }
+        val clear = Button(this).apply {
+            text = "مسح الكل"
+            setOnClickListener { loadAll() }
+        }
 
         val sizePanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sizePanel.addView(slider("العرض", "wp", 96))
-        sizePanel.addView(slider("الارتفاع", "hp", 62))
+        sizePanel.addView(slider("العرض", "wp", 100))
+        sizePanel.addView(slider("الارتفاع", "hp", 100))
 
         val settingsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            setPadding(20, 10, 20, 10)
             addView(sizePanel)
-            addView(pageUrl); addView(countBox); addView(apply)
+            addView(pageUrl); addView(countBox)
+            addView(apply); addView(clear)
         }
         root.addView(settingsPanel)
 
         codeBox = EditText(this).apply {
-            hint = "أكواد يدوية (مفصولة بمسافة)"
-            setSingleLine()
+            hint = "أكواد يدوية (مفصولة بمسافة أو سطر)"
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
         }
         val run = Button(this).apply {
             text = "نفّذ"
             setOnClickListener {
-                dispatch(codeBox.text.toString().split(Regex("[\\s,;]+")).filter { it.length >= 8 })
+                val codes = codeBox.text.toString().split(Regex("[\\s,;]+")).filter { it.length >= 8 }
+                if (codes.isNotEmpty()) {
+                    received += codes.size
+                    updateStatus()
+                    dispatch(codes)
+                }
             }
         }
         val row = LinearLayout(this).apply {
@@ -117,6 +140,12 @@ class MainActivity : Activity() {
         startServer()
     }
 
+    private fun updateStatus() {
+        mainHandler.post {
+            statusTxt.text = "مستلم: $received"
+        }
+    }
+
     private fun icon(t: String) = TextView(this).apply {
         text = t; setTextColor(Color.WHITE); textSize = 22f
         setPadding(30, 10, 30, 10)
@@ -138,8 +167,8 @@ class MainActivity : Activity() {
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {
                     prefs.edit().putInt(key, progress + 30).apply()
-                    val w = resources.displayMetrics.widthPixels * (prefs.getInt("wp", 96)) / 100
-                    val h = resources.displayMetrics.heightPixels * (prefs.getInt("hp", 62)) / 100
+                    val w = resources.displayMetrics.widthPixels * (prefs.getInt("wp", 100)) / 100
+                    val h = resources.displayMetrics.heightPixels * (prefs.getInt("hp", 100)) / 100
                     grid.layoutParams = LinearLayout.LayoutParams(w, h)
                     grid.requestLayout()
                 }
@@ -165,12 +194,16 @@ class MainActivity : Activity() {
             val web = WebView(this).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 settings.setSupportZoom(true)
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
+                settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                 settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                settings.mediaPlaybackRequiresUserGesture = false
+                setRendererPriorityPolicy(WebView.RENDER_PRIORITY_HIGH, true)
                 webViewClient = WebViewClient()
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -196,7 +229,7 @@ class MainActivity : Activity() {
     private fun startServer() {
         thread {
             try {
-                val ss = ServerSocket(8765, 50, InetAddress.getByName("127.0.0.1"))
+                val ss = ServerSocket(8765, 500, InetAddress.getByName("127.0.0.1"))
                 server = ss
                 while (!ss.isClosed) {
                     val s = ss.accept()
@@ -209,14 +242,30 @@ class MainActivity : Activity() {
     private fun handle(s: Socket) {
         try {
             s.tcpNoDelay = true
-            val line = s.getInputStream().bufferedReader().readLine() ?: return
-            val q = line.substringAfter("c=", "").substringBefore(" ")
-            val codes = q.split(',').filter { it.length >= 8 && it.all(Char::isDigit) }
-            if (codes.isNotEmpty()) runOnUiThread { dispatch(codes) }
-            s.getOutputStream().apply {
-                write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
-                flush()
+            s.soTimeout = 2000
+            val buf = ByteArray(4096)
+            val inp = s.getInputStream()
+            val r = inp.read(buf)
+            if (r <= 0) return
+            val text = String(buf, 0, r).trim()
+            val firstLine = text.substringBefore("\r\n").substringBefore("\n")
+            val raw = if (firstLine.startsWith("GET") || firstLine.startsWith("POST")) {
+                firstLine.substringAfter("c=", "").substringBefore(" ")
+            } else {
+                firstLine
             }
+            val codes = raw.split(',', ' ', ';', '\n')
+                .map { it.trim() }
+                .filter { it.length >= 8 && it.all(Char::isDigit) }
+            if (codes.isNotEmpty()) {
+                received += codes.size
+                updateStatus()
+                mainHandler.post { dispatch(codes) }
+            }
+            try {
+                s.getOutputStream().write("ok".toByteArray())
+                s.getOutputStream().flush()
+            } catch (_: Exception) {}
         } catch (_: Exception) {
         } finally {
             try { s.close() } catch (_: Exception) {}
@@ -224,8 +273,18 @@ class MainActivity : Activity() {
     }
 
     private fun dispatch(codes: List<String>) {
-        val n = minOf(codes.size, webs.size)
-        for (i in 0 until n) webs[i].evaluateJavascript(JS.replace("__CODE__", JSONObject.quote(codes[i])), null)
+        val n = webs.size
+        if (n == 0) return
+        var i = 0
+        fun next() {
+            if (i >= codes.size) return
+            val idx = lastWindow % n
+            webs[idx].evaluateJavascript(JS.replace("__CODE__", JSONObject.quote(codes[i])), null)
+            lastWindow = (idx + 1) % n
+            i++
+            mainHandler.postDelayed({ next() }, 100)
+        }
+        next()
     }
 
     override fun onDestroy() {
@@ -237,20 +296,55 @@ class MainActivity : Activity() {
     companion object {
         private const val JS = """
         (function(code){
-          var inp = Array.from(document.querySelectorAll('input')).find(function(i){
-            return /كلمة مرور|password|pin|card/i.test(i.placeholder||'');
-          }) || document.querySelector('input[type=text],input[type=password],input:not([type])');
-          if(!inp) return;
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(inp, code);
-          inp.dispatchEvent(new Event('input',{bubbles:true}));
-          inp.dispatchEvent(new Event('change',{bubbles:true}));
-          var tries = 0;
-          (function go(){
-            var btn = Array.from(document.querySelectorAll('button,[role=button],input[type=submit]')).find(function(b){
-              return /تأكيد|confirm/i.test(b.innerText||b.value||'');
+          function fill(el){
+            try {
+              var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+              d.set.call(el, code);
+              el.dispatchEvent(new Event('input',{bubbles:true}));
+              el.dispatchEvent(new Event('change',{bubbles:true}));
+              el.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));
+              return true;
+            } catch(e){ return false; }
+          }
+          function findInput(doc){
+            var inputs = Array.from(doc.querySelectorAll('input:not([type=hidden])'));
+            var el = inputs.find(function(i){
+              var s = (i.placeholder||'')+(i.name||'')+(i.id||'')+(i.getAttribute('aria-label')||'');
+              return /كلمة مرور|password|pin|card|code|كود|رمز/i.test(s);
             });
-            if(btn && !btn.disabled){ btn.click(); return; }
-            if(++tries < 400) setTimeout(go, 4);
+            if(el) return el;
+            return inputs.find(function(i){
+              var t = (i.type||'text').toLowerCase();
+              return (t==='text'||t==='tel'||t==='number'||t==='password') && i.offsetParent!==null;
+            }) || inputs[0];
+          }
+          var tries = 0;
+          var maxTries = 3000;
+          (function go(){
+            tries++;
+            var docs = [document];
+            try {
+              for(var i=0;i<window.frames.length;i++){
+                try{ if(window.frames[i].document) docs.push(window.frames[i].document); }catch(e){}
+              }
+            } catch(e){}
+            var done = false;
+            for(var j=0;j<docs.length && !done;j++){
+              var inp = findInput(docs[j]);
+              if(inp && !inp.disabled){
+                fill(inp);
+                var btns = Array.from(docs[j].querySelectorAll('button,[role=button],input[type=submit],a[role=button]'));
+                var btn = btns.find(function(b){
+                  var s = (b.innerText||b.value||b.getAttribute('aria-label')||'');
+                  return /تأكيد|confirm|إرسال|send|متابعة|continue|next|تالي|login|دخول|submit/i.test(s);
+                });
+                if(btn && !btn.disabled){
+                  setTimeout(function(){ btn.click(); }, 120);
+                  done = true;
+                }
+              }
+            }
+            if(!done && tries < maxTries) setTimeout(go, 4);
           })();
         })(__CODE__);
         """
