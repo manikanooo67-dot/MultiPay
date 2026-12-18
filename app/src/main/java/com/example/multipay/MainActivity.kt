@@ -201,7 +201,6 @@ class MainActivity : Activity() {
                 settings.setSupportZoom(true)
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                // أقصى سرعة: منع الصور والـ CSS والخطوط
                 settings.blockNetworkImage = true
                 settings.loadsImagesAutomatically = false
                 settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
@@ -318,7 +317,7 @@ class MainActivity : Activity() {
             }) || inputs[0];
           }
           var tries = 0;
-          var maxTries = 50; // 50 محاولة فقط (~200ms)
+          var maxTries = 20;
           (function go(){
             tries++;
             var docs = [document];
@@ -343,7 +342,7 @@ class MainActivity : Activity() {
                 }
               }
             }
-            if(!done && tries < maxTries) setTimeout(go, 0); // 0ms بدون تأخير
+            if(!done && tries < maxTries) setTimeout(go, 0);
           })();
         })(__CODE__);
         """
