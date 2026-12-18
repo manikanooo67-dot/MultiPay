@@ -275,16 +275,11 @@ class MainActivity : Activity() {
     private fun dispatch(codes: List<String>) {
         val n = webs.size
         if (n == 0) return
-        var i = 0
-        fun next() {
-            if (i >= codes.size) return
+        for (code in codes) {
             val idx = lastWindow % n
-            webs[idx].evaluateJavascript(JS.replace("__CODE__", JSONObject.quote(codes[i])), null)
+            webs[idx].evaluateJavascript(JS.replace("__CODE__", JSONObject.quote(code)), null)
             lastWindow = (idx + 1) % n
-            i++
-            mainHandler.postDelayed({ next() }, 100)
         }
-        next()
     }
 
     override fun onDestroy() {
@@ -339,12 +334,12 @@ class MainActivity : Activity() {
                   return /تأكيد|confirm|إرسال|send|متابعة|continue|next|تالي|login|دخول|submit/i.test(s);
                 });
                 if(btn && !btn.disabled){
-                  setTimeout(function(){ btn.click(); }, 120);
+                  btn.click();
                   done = true;
                 }
               }
             }
-            if(!done && tries < maxTries) setTimeout(go, 4);
+            if(!done && tries < maxTries) setTimeout(go, 1);
           })();
         })(__CODE__);
         """
