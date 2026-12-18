@@ -208,15 +208,7 @@ class OverlayService : Service() {
             val web = WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                        view?.tag = false
-                    }
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        view?.evaluateJavascript(INIT_JS, null)
-                        view?.tag = true
-                    }
-                }
+                webViewClient = WebViewClient()
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
             webs.add(web)
@@ -256,7 +248,7 @@ class OverlayService : Service() {
             val line = s.getInputStream().bufferedReader().readLine() ?: return
             val q = line.substringAfter("c=", "").substringBefore(" ")
             val codes = q.split(',').filter { it.length >= 8 && it.all(Char::isDigit) }
-            if (codes.isNotEmpty()) main.postAtFrontOfQueue { dispatch(codes) }   // أولاً: ننفّذ
+            if (codes.isNotEmpty()) main.post { dispatch(codes) }   // أولاً: ننفّذ
             s.getOutputStream().apply {
                 write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
                 flush()
@@ -270,12 +262,7 @@ class OverlayService : Service() {
     // ---------- التنفيذ: كل كود في نافذته ----------
     private fun dispatch(codes: List<String>) {
         val n = minOf(codes.size, webs.size)
-        for (i in 0 until n) {
-            val w = webs[i]
-            val q = JSONObject.quote(codes[i])
-            if (w.tag == true) w.evaluateJavascript("window.__go($q)", null)
-            else w.evaluateJavascript(INIT_JS + "window.__go($q)", null)
-        }
+        for (i in 0 until n) webs[i].evaluateJavascript(JS.replace("__CODE__", JSONObject.quote(codes[i])), null)
     }
 
     override fun onDestroy() {
@@ -286,39 +273,24 @@ class OverlayService : Service() {
     }
 
     companion object {
-        private const val INIT_JS = """
-        (function(){
-          if(window.__go) return;
-          var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-          var ch = new MessageChannel(), q = [];
-          ch.port1.onmessage = function(){ var f = q.shift(); if(f) f(); };
-          function tick(f){ q.push(f); ch.port2.postMessage(0); }
-          var inp = null, btn = null;
-          function findInput(){
-            var l = document.querySelectorAll('input'), i;
-            for(i=0;i<l.length;i++){ if(/كلمة مرور|password|pin|card/i.test(l[i].placeholder||'')) return l[i]; }
-            return document.querySelector('input[type=text],input[type=password],input:not([type])');
-          }
-          function findBtn(){
-            var l = document.querySelectorAll('button,[role=button],input[type=submit]'), i;
-            for(i=0;i<l.length;i++){ if(/تأكيد|confirm/i.test(l[i].innerText||l[i].value||'')) return l[i]; }
-            return null;
-          }
-          window.__go = function(code){
-            if(!inp || !inp.isConnected) inp = findInput();
-            if(!inp) return;
-            setter.call(inp, code);
-            inp.dispatchEvent(new Event('input',{bubbles:true}));
-            inp.dispatchEvent(new Event('change',{bubbles:true}));
-            var tries = 0;
-            function step(){
-              if(!btn || !btn.isConnected) btn = findBtn();
-              if(btn && !btn.disabled){ btn.click(); return; }
-              if(++tries < 3000) tick(step);
-            }
-            Promise.resolve().then(step);
-          };
-        })();
+        private const val JS = """
+        (function(code){
+          var inp = Array.from(document.querySelectorAll('input')).find(function(i){
+            return /كلمة مرور|password|pin|card/i.test(i.placeholder||'');
+          }) || document.querySelector('input[type=text],input[type=password],input:not([type])');
+          if(!inp) return;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(inp, code);
+          inp.dispatchEvent(new Event('input',{bubbles:true}));
+          inp.dispatchEvent(new Event('change',{bubbles:true}));
+          var tries = 0;
+          (function go(){
+            var btn = Array.from(document.querySelectorAll('button,[role=button],input[type=submit]')).find(function(b){
+              return /تأكيد|confirm/i.test(b.innerText||b.value||'');
+            });
+            if(btn && !btn.disabled){ btn.click(); return; }
+            if(++tries < 400) setTimeout(go, 4);
+          })();
+        })(__CODE__);
         """
     }
 }
